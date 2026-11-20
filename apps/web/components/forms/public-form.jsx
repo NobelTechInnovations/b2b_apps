@@ -1,27 +1,27 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckCircle2, Send } from 'lucide-react';
+import { Send } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input, Field, Select, Textarea, Checkbox } from '@/components/ui/input';
 import { Alert } from '@/components/ui/primitives';
+import { RichText } from './rich-text';
 
 const INPUT_TYPE = { email: 'email', phone: 'tel', number: 'number', date: 'date' };
 
 /**
- * A form as the public sees it. The same component renders the live page
- * at /f/<token> and the preview in the builder, so what you design is
- * exactly what people fill in. Validation messages come from the server,
+ * The questions as the public sees them. The same component renders the
+ * live page at /f/<token> and the preview in the builder, so what you design
+ * is exactly what people fill in. Validation messages come from the server,
  * which checks every answer against the form's own field list.
  */
-export function PublicForm({ form, token, preview = false }) {
+export function PublicForm({ form, token, preview = false, onDone }) {
   const [answers, setAnswers] = useState({});
   const [trap, setTrap] = useState('');
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(null);
 
   const set = (key, value) => setAnswers((a) => ({ ...a, [key]: value }));
   const toggle = (key, option) => setAnswers((a) => {
@@ -38,26 +38,13 @@ export function PublicForm({ form, token, preview = false }) {
     setFormError(null);
     try {
       const response = await api.post(`/public-forms/${token}/submit`, { answers, website: trap || undefined }, { retry: false, redirectOnUnauthorized: false });
-      setDone(response.data.message ?? 'Thank you — we have received your response.');
+      onDone?.(response.data);
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fieldErrors).length) setErrors(err.fieldErrors);
       else setFormError(err instanceof ApiError ? err.message : 'Could not send. Check your connection and try again.');
     } finally {
       setBusy(false);
     }
-  }
-
-  if (done) {
-    return (
-      <div className="py-10 text-center">
-        <CheckCircle2 className="mx-auto size-10 text-[var(--color-positive-600)]" />
-        <p className="mt-4 text-lg font-medium">{done}</p>
-      </div>
-    );
-  }
-
-  if (form.open === false) {
-    return <Alert tone="info">This form is no longer accepting responses.</Alert>;
   }
 
   return (
@@ -70,14 +57,25 @@ export function PublicForm({ form, token, preview = false }) {
       <div aria-hidden="true" className="absolute left-[-10000px] h-px w-px overflow-hidden">
         <label>Website <input tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} /></label>
       </div>
-      <Button type="submit" variant="primary" size="lg" icon={Send} loading={busy} disabled={preview} className="w-full sm:w-auto">
-        {preview ? 'Submit (preview)' : 'Submit'}
+      <Button type="submit" variant="primary" size="lg" icon={Send} loading={busy} className="w-full">
+        {form.design?.button_label?.trim() || 'Submit'}
       </Button>
     </form>
   );
 }
 
 function FieldInput({ field: f, value, error, onChange, onToggle }) {
+  if (f.type === 'heading') {
+    return (
+      <div className="border-b border-[var(--border-subtle)] pb-1.5 pt-2">
+        <h3 className="text-base font-semibold">{f.label}</h3>
+        {f.help && <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{f.help}</p>}
+      </div>
+    );
+  }
+  if (f.type === 'paragraph') {
+    return <RichText text={f.help || f.label} className="text-sm text-[var(--text-secondary)]" />;
+  }
   if (f.type === 'checkbox') {
     return (
       <div>
