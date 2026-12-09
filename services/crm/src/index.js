@@ -19,6 +19,7 @@ import { leadsAppRoutes } from './routes/leads-app.js';
 import { leadsAdminRoutes } from './routes/leads-admin.js';
 import { leadsReportRoutes } from './routes/leads-reports.js';
 import { leadHookRoutes } from './routes/lead-hooks.js';
+import { leadsChannelRoutes } from './routes/leads-channels.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NAME = 'crm';
@@ -50,6 +51,8 @@ await app.register(leadsAppRoutes);
 await app.register(leadsAdminRoutes);
 await app.register(leadsReportRoutes);
 await app.register(leadHookRoutes);
+// WhatsApp and Zoho Voice on leads.
+await app.register(leadsChannelRoutes);
 
 if (bus) startOutboxRelay({ db, bus, logger: app.log });
 

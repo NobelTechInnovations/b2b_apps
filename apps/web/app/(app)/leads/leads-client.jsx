@@ -23,6 +23,7 @@ import {
 import { BOARD_BY, LeadBoard } from '@/components/leads/lead-board';
 import { LeadDrawer } from '@/components/leads/lead-drawer';
 import { LeadFormModal } from '@/components/leads/lead-form';
+import { BulkWhatsAppModal } from '@/components/leads/whatsapp-chat';
 
 /** Quick views: the questions a calling team asks all day. */
 const VIEWS = [
@@ -71,6 +72,7 @@ export default function LeadsClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selected, setSelected] = useState(new Set());
+  const [bulkWhatsApp, setBulkWhatsApp] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [creating, setCreating] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -330,10 +332,21 @@ export default function LeadsClient() {
             <Input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Tag" className="w-28" icon={Tag} />
             <Button size="sm" variant="secondary" disabled={!tag.trim()} onClick={() => bulk('tag', { tag: tag.trim() })}>Add</Button>
           </div>
+          {meta?.channels?.whatsapp && can('leads.leads.edit') && (
+            <Button size="sm" variant="secondary" icon={MessageCircle} onClick={() => setBulkWhatsApp(true)}>WhatsApp</Button>
+          )}
           <Can permission="leads.leads.delete">
             <Button size="sm" variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>Delete</Button>
           </Can>
         </Card>
+      )}
+      {bulkWhatsApp && (
+        <BulkWhatsAppModal
+          ids={[...selected]}
+          templates={meta?.channels?.whatsapp?.templates ?? []}
+          onClose={() => setBulkWhatsApp(false)}
+          onDone={load}
+        />
       )}
 
       {error && <Alert tone="critical">{error}</Alert>}

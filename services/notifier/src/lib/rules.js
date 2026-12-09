@@ -269,6 +269,20 @@ export const RULES = {
     title: `${d.name} stopped bringing in leads`, body: d.error ?? null,
     link: '/leads/sources',
   }],
+  // A lead wrote on WhatsApp: their people hear once per unread conversation.
+  // In the app only; an email for every chat message would be noise.
+  [EVENTS.LEAD_WHATSAPP_RECEIVED]: (d) => [{
+    kind: 'leads.whatsapp', app: 'leads',
+    users: (d.user_ids ?? []).length ? d.user_ids : { permission: 'leads.team.manage' },
+    title: `WhatsApp from ${d.name ?? 'a lead'}`, body: d.preview ?? null,
+    link: `/leads/whatsapp?lead=${d.lead_id}`,
+    email: false,
+  }],
+  [EVENTS.LEAD_CHANNEL_FAILED]: (d) => [{
+    kind: 'leads.channel_failed', app: 'leads', users: { permission: 'leads.settings.manage' },
+    title: `${d.name} needs to be connected again`, body: d.error ?? null,
+    link: '/leads/channels',
+  }],
 
   // ── forms ─────────────────────────────────────────────────────────────
   [EVENTS.FORM_SUBMITTED]: (d) => [{

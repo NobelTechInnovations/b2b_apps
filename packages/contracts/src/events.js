@@ -54,6 +54,8 @@ export const EVENTS = {
   LEADS_IMPORTED: 'leads.import.completed',
   LEAD_FOLLOWUP_DUE: 'leads.followup.due',
   LEAD_SOURCE_FAILED: 'leads.source.failed',
+  LEAD_WHATSAPP_RECEIVED: 'leads.whatsapp.received',
+  LEAD_CHANNEL_FAILED: 'leads.channel.failed',
 
   // ── hr ──────────────────────────────────────────────────────────────────
   EMPLOYEE_CREATED: 'hr.employee.created',

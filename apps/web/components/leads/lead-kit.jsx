@@ -54,6 +54,7 @@ export const SOURCE_LABEL = {
   manual: 'Added by hand', website: 'Website', referral: 'Referral', campaign: 'Campaign', event: 'Event',
   cold_call: 'Cold call', import: 'Import', api: 'API', partner: 'Partner', meta: 'Meta ads',
   google_sheet: 'Google Sheet', survey: 'Survey form', webhook: 'Webhook', whatsapp: 'WhatsApp', walk_in: 'Walk-in',
+  phone_call: 'Phone call',
 };
 
 /**

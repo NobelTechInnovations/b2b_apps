@@ -219,8 +219,8 @@ export const APPS = [
     service: 'crm',
     price: price(499),
     flagship: true,
-    highlights: ['Follow-up reminders', 'One-tap call logging', 'Custom lead fields', 'Meta, Sheets & CSV import'],
-    features: ['leads.leads', 'leads.followups', 'leads.calls', 'leads.fields', 'leads.import', 'leads.sources'],
+    highlights: ['Follow-up reminders', 'WhatsApp chat & templates', 'Zoho Voice call logging', 'Meta, Sheets & CSV import'],
+    features: ['leads.leads', 'leads.followups', 'leads.calls', 'leads.fields', 'leads.import', 'leads.sources', 'leads.whatsapp', 'leads.zoho_voice'],
     permissions: [
       'leads.leads.view', 'leads.leads.create', 'leads.leads.edit', 'leads.leads.delete', 'leads.leads.export',
       // Bulk intake and handing leads out. Owners and admins by default.
@@ -234,9 +234,11 @@ export const APPS = [
     nav: [
       { label: 'Leads', path: '/leads', icon: 'Users', permission: 'leads.leads.view' },
       { label: 'Follow-ups', path: '/leads/followups', icon: 'BellRing', permission: 'leads.followups.view' },
+      { label: 'WhatsApp', path: '/leads/whatsapp', icon: 'MessageCircle', permission: 'leads.leads.view' },
       { label: 'Reports', path: '/leads/reports', icon: 'ChartColumn', permission: 'leads.leads.view' },
       { label: 'Import', path: '/leads/import', icon: 'Upload', permission: 'leads.leads.import' },
       { label: 'Lead sources', path: '/leads/sources', icon: 'Plug', permission: 'leads.settings.manage' },
+      { label: 'WhatsApp & calls', path: '/leads/channels', icon: 'Cable', permission: 'leads.settings.manage' },
       { label: 'Fields & stages', path: '/leads/settings', icon: 'SlidersHorizontal', permission: 'leads.settings.manage' },
     ],
     widgets: [

@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Phone, MessageCircle, Mail, Pencil, Trash2, UserRoundCheck, PhoneCall, CalendarClock, Check, X,
-  StickyNote, ArrowRightLeft, UserPlus, MapPin, Footprints, Users, RefreshCw, Plus,
+  StickyNote, ArrowRightLeft, UserPlus, MapPin, Footprints, Users, RefreshCw, Plus, PhoneIncoming, PhoneMissed, Play,
 } from 'lucide-react';
+import { API_BASE } from '@/lib/api-base';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { money, relativeTime } from '@/lib/format';
@@ -19,6 +20,7 @@ import {
   Chip, FollowupPicker, OUTCOME_LABEL, PeoplePicker, SOURCE_LABEL, StageBadge, customValue, dueLabel, telLink, whatsappLink,
 } from './lead-kit';
 import { LeadFormModal } from './lead-form';
+import { WhatsAppChat } from './whatsapp-chat';
 
 const KIND_ICON = {
   call: PhoneCall, whatsapp: MessageCircle, email: Mail, meeting: Users, visit: Footprints, note: StickyNote, update: ArrowRightLeft, task: CalendarClock,
@@ -111,7 +113,7 @@ export function LeadDrawer({ leadId, meta, onClose, onChanged }) {
       {!lead && !error && <div className="space-y-3"><Skeleton className="h-10" /><Skeleton className="h-40" /><Skeleton className="h-24" /></div>}
       {lead && (
         <div className="space-y-6">
-          <ContactBar lead={lead} />
+          <ContactBar lead={lead} meta={meta} />
 
           <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -171,6 +173,13 @@ export function LeadDrawer({ leadId, meta, onClose, onChanged }) {
 
           <Followups lead={lead} onChanged={changed} />
 
+          {meta?.channels?.whatsapp && lead.phone && (
+            <section id="lead-whatsapp">
+              <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)]"><MessageCircle className="size-4 text-[#25d366]" /> WhatsApp</h3>
+              <WhatsAppChat lead={lead} onSent={changed} height="max-h-80" />
+            </section>
+          )}
+
           <section>
             <h3 className="mb-2 text-sm font-medium text-[var(--text-secondary)]">Details</h3>
             <DetailGrid
@@ -210,18 +219,25 @@ export function LeadDrawer({ leadId, meta, onClose, onChanged }) {
   );
 }
 
-function ContactBar({ lead }) {
+function ContactBar({ lead, meta }) {
   const wa = whatsappLink(lead.phone, `Hi ${lead.first_name ?? ''},`.trim());
+  const zoho = Boolean(meta?.channels?.zoho_voice);
+  const chat = Boolean(meta?.channels?.whatsapp);
   return (
     <div className="flex flex-wrap items-center gap-2">
       {lead.phone && (
-        <a href={telLink(lead.phone)}>
+        <a href={telLink(lead.phone)} title={zoho ? 'Calls made with Zoho Voice appear on this lead by themselves, a few minutes after they end.' : undefined}>
           <Button variant="primary" size="sm" icon={Phone}>Call {lead.phone}</Button>
         </a>
       )}
+      {wa && chat && (
+        <Button variant="secondary" size="sm" icon={MessageCircle} onClick={() => document.getElementById('lead-whatsapp')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+          WhatsApp{lead.wa_unread ? ` (${lead.wa_unread})` : ''}
+        </Button>
+      )}
       {wa && (
-        <a href={wa} target="_blank" rel="noreferrer">
-          <Button variant="secondary" size="sm" icon={MessageCircle}>WhatsApp</Button>
+        <a href={wa} target="_blank" rel="noreferrer" title="Open WhatsApp on this device">
+          <Button variant={chat ? 'ghost' : 'secondary'} size="sm" icon={chat ? undefined : MessageCircle}>{chat ? 'WhatsApp app' : 'WhatsApp'}</Button>
         </a>
       )}
       {lead.email && (
@@ -475,7 +491,8 @@ function Timeline({ lead, onChanged }) {
       ) : (
         <ol className="space-y-3">
           {lead.timeline.map((a) => {
-            const Icon = KIND_ICON[a.kind] ?? StickyNote;
+            const zoho = a.details?.via === 'zoho_voice';
+            const Icon = zoho && a.details.direction === 'in' ? (a.details.answered ? PhoneIncoming : PhoneMissed) : KIND_ICON[a.kind] ?? StickyNote;
             return (
               <li key={a.id} className="flex gap-3">
                 <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)]">
@@ -484,11 +501,16 @@ function Timeline({ lead, onChanged }) {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm">
                     <span className="font-medium">{a.subject}</span>
-                    {a.kind === 'call' && a.duration_minutes ? <span className="text-[var(--text-tertiary)]"> · {a.duration_minutes} min</span> : null}
+                    {a.kind === 'call' && zoho && a.details.seconds ? <span className="text-[var(--text-tertiary)]"> · {callLength(a.details.seconds)}</span>
+                      : a.kind === 'call' && a.duration_minutes ? <span className="text-[var(--text-tertiary)]"> · {a.duration_minutes} min</span> : null}
+                    {a.details?.count > 1 && <span className="text-[var(--text-tertiary)]"> · {a.details.count} messages</span>}
                     {a.canceled_at && <span className="text-[var(--text-tertiary)]"> · cancelled</span>}
                   </p>
                   {a.body && <p className="mt-0.5 whitespace-pre-line text-sm text-[var(--text-secondary)]">{a.body}</p>}
-                  <p className="mt-0.5 text-xs text-[var(--text-tertiary)]">{a.by?.name ?? 'Automatically'} · {relativeTime(a.completed_at ?? a.created_at)}</p>
+                  {zoho && a.details.recording && <Recording activityId={a.id} />}
+                  <p className="mt-0.5 text-xs text-[var(--text-tertiary)]">
+                    {a.by?.name ?? (zoho ? a.details.agent ?? 'Zoho Voice' : 'Automatically')} · {relativeTime(a.completed_at ?? a.created_at)}{zoho ? ' · via Zoho Voice' : ''}
+                  </p>
                 </div>
               </li>
             );
@@ -497,6 +519,17 @@ function Timeline({ lead, onChanged }) {
       )}
     </section>
   );
+}
+
+const callLength = (seconds) => (seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`);
+
+/** A Zoho Voice call recording, fetched only when someone presses play. */
+function Recording({ activityId }) {
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return <Button variant="link" size="xs" icon={Play} className="mt-0.5" onClick={() => setOpen(true)}>Play recording</Button>;
+  }
+  return <audio controls autoPlay preload="none" src={`${API_BASE}/api/leads/calls/${activityId}/recording`} className="mt-1 h-9 w-full max-w-sm" />;
 }
 
 /* ── into CRM ─────────────────────────────────────────────────────────────── */

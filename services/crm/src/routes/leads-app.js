@@ -21,7 +21,7 @@ export const OUTCOMES = {
 };
 const FOLLOWUP_KINDS = ['call', 'whatsapp', 'email', 'meeting', 'visit', 'task'];
 export const LEAD_SOURCES = ['manual', 'website', 'referral', 'campaign', 'event', 'cold_call', 'import', 'api', 'partner',
-  'meta', 'google_sheet', 'survey', 'webhook', 'whatsapp', 'walk_in'];
+  'meta', 'google_sheet', 'survey', 'webhook', 'whatsapp', 'walk_in', 'phone_call'];
 const TIMEZONES = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC']);
 // Where a lead came from, as specific as is known: "Form · Site visit",
 // "Meta · Diwali offer", "CSV · Expo list" — else its kind ("manual").
@@ -263,7 +263,7 @@ export async function leadsAppRoutes(app) {
     const { orgId } = request.ctx;
     const values = [orgId];
     const own = scope(request.ctx, values);
-    const [stages, fields, members, forms] = await Promise.all([
+    const [stages, fields, members, forms, channels] = await Promise.all([
       ensureStages(db, orgId), activeFields(db, orgId), team(orgId),
       // Each form, sheet, Meta form or CSV the viewer's leads came from.
       db.rows(
@@ -272,10 +272,19 @@ export async function leadsAppRoutes(app) {
           GROUP BY 1 ORDER BY count DESC LIMIT 100`,
         values,
       ),
+      db.rows(`SELECT kind, status, templates FROM lead_channels WHERE org_id = $1`, [orgId]),
     ]);
+    const channel = (kind) => channels.find((c) => c.kind === kind && c.status !== 'paused');
     return {
       data: {
         stages, fields, team: members,
+        // WhatsApp and Zoho Voice, when the workspace has connected them.
+        channels: {
+          whatsapp: channel('whatsapp')
+            ? { templates: (channel('whatsapp').templates ?? []).filter((t) => t.status === 'APPROVED') }
+            : null,
+          zoho_voice: channel('zoho_voice') ? {} : null,
+        },
         outcomes: Object.entries(OUTCOMES).map(([value, label]) => ({ value, label })),
         sources: LEAD_SOURCES,
         forms,
@@ -919,15 +928,34 @@ export async function leadsAppRoutes(app) {
     await db.transaction(async (tx) => {
       const lead = await loadLead(tx, request.ctx, request.params.id, { lock: true });
       await closeDue(tx, orgId, lead.id);
-      await log(tx, request.ctx, lead.id, `Call · ${OUTCOMES[b.outcome]}`, {
-        kind: 'call', body: b.note?.trim() || null, outcome: b.outcome, duration: b.duration_minutes ?? null,
-      });
+      // The same call Zoho Voice already put on the timeline: the update is
+      // added to it, so the call is counted once.
+      const dialled = await tx.one(
+        `SELECT id FROM activities
+          WHERE org_id = $1 AND related_type = 'lead' AND related_id = $2 AND kind = 'call' AND ext_ref LIKE 'zv:%'
+            AND details->>'direction' = 'out' AND COALESCE(details->>'logged', 'false') <> 'true'
+            AND (created_by = $3 OR created_by IS NULL) AND completed_at > now() - interval '30 minutes'
+          ORDER BY completed_at DESC LIMIT 1 FOR UPDATE`,
+        [orgId, lead.id, userId],
+      );
+      if (dialled) {
+        await tx.query(
+          `UPDATE activities SET subject = $3, body = $4, outcome = $5, created_by = $6, assigned_to = COALESCE(assigned_to, $6),
+                  duration_minutes = COALESCE($7, duration_minutes), details = details || '{"logged": true}', updated_at = now()
+            WHERE org_id = $1 AND id = $2`,
+          [orgId, dialled.id, `Call · ${OUTCOMES[b.outcome]}`, b.note?.trim() || null, b.outcome, userId, b.duration_minutes ?? null],
+        );
+      } else {
+        await log(tx, request.ctx, lead.id, `Call · ${OUTCOMES[b.outcome]}`, {
+          kind: 'call', body: b.note?.trim() || null, outcome: b.outcome, duration: b.duration_minutes ?? null,
+        });
+      }
       await tx.query(
-        `UPDATE leads SET call_count = call_count + 1, last_call_at = now(), last_call_outcome = $3, last_contacted_at = now(),
+        `UPDATE leads SET call_count = call_count + $5, last_call_at = now(), last_call_outcome = $3, last_contacted_at = now(),
                 status = CASE WHEN status = 'new' THEN 'contacted' ELSE status END,
                 owner_user_id = COALESCE(owner_user_id, $4), updated_at = now()
           WHERE org_id = $1 AND id = $2`,
-        [orgId, lead.id, b.outcome, userId],
+        [orgId, lead.id, b.outcome, userId, dialled ? 0 : 1],
       );
       if (b.stage_id) await changeStage(tx, request.ctx, { ...lead, status: lead.status === 'new' ? 'contacted' : lead.status }, b.stage_id);
       if (b.followup) await addFollowup(tx, request.ctx, { ...lead, owner_user_id: lead.owner_user_id ?? userId }, b.followup);
