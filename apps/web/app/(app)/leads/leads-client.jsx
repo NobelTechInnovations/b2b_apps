@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Plus, Upload, Users, Phone, MessageCircle, Tag, Trash2, BellRing, Sparkles, ChevronRight, Kanban, List, Download } from 'lucide-react';
@@ -68,8 +68,12 @@ export default function LeadsClient() {
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState([]);
   const [info, setInfo] = useState(null);
+  // The groups with the grouping they were counted by, so a label always matches its data.
   const [groups, setGroups] = useState(null);
+  const [groupsBy, setGroupsBy] = useState('');
   const [loading, setLoading] = useState(true);
+  // Only the newest load may draw: an older answer arriving late is dropped.
+  const latest = useRef(0);
   const [error, setError] = useState(null);
   const [selected, setSelected] = useState(new Set());
   const [bulkWhatsApp, setBulkWhatsApp] = useState(false);
@@ -111,19 +115,26 @@ export default function LeadsClient() {
   }), [view, filters, search, sort]);
 
   const load = useCallback(async () => {
+    const mine = ++latest.current;
+    const current = () => mine === latest.current;
     setLoading(true);
     setError(null);
     try {
       // The counts on the quick views come with the list; grouped or on the
       // board (which loads its own columns), fetch one row for them.
       const compact = grouped || board;
-      const list = await api.get('/leads/leads', { query: { ...baseQuery, page: compact ? 1 : page, limit: compact ? 1 : 50 } });
+      const [list, grouping] = await Promise.all([
+        api.get('/leads/leads', { query: { ...baseQuery, page: compact ? 1 : page, limit: compact ? 1 : 50 } }),
+        grouped ? api.get('/leads/groups', { query: { ...baseQuery, by: groupBy } }) : null,
+      ]);
+      if (!current()) return;
       setInfo(list.meta);
       if (board) {
         setGroups(null);
         setRows([]);
       } else if (grouped) {
-        setGroups((await api.get('/leads/groups', { query: { ...baseQuery, by: groupBy } })).data ?? []);
+        setGroups(grouping.data ?? []);
+        setGroupsBy(grouping.meta?.by ?? groupBy);
         setRows([]);
       } else {
         setGroups(null);
@@ -132,9 +143,10 @@ export default function LeadsClient() {
       setSelected(new Set());
       setVersion((n) => n + 1);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not load leads.');
+      // What is on screen stays; say that this refresh did not work.
+      if (current()) setError(err instanceof ApiError ? err.message : 'Could not load leads.');
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }, [baseQuery, grouped, board, groupBy, page]);
 
@@ -376,7 +388,7 @@ export default function LeadsClient() {
       ) : grouped ? (
         <div className="space-y-2">
           {(groups ?? []).map((g) => (
-            <LeadGroup key={`${groupBy}:${g.key}:${version}`} group={g} by={groupBy} baseQuery={baseQuery} rowProps={rowProps} />
+            <LeadGroup key={`${groupsBy}:${g.key}`} group={g} by={groupsBy} baseQuery={baseQuery} rowProps={rowProps} refresh={version} />
           ))}
         </div>
       ) : (
@@ -419,20 +431,28 @@ export default function LeadsClient() {
 }
 
 /* ── one group, opened on demand ─────────────────────────────────────────── */
-function LeadGroup({ group, by, baseQuery, rowProps }) {
+function LeadGroup({ group, by, baseQuery, rowProps, refresh }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState(null);
   const [meta, setMeta] = useState(null);
+  const [failed, setFailed] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  // The filters changed: back to this group's first page.
+  const query = JSON.stringify(baseQuery);
+  useEffect(() => { setPage(1); }, [query]);
 
+  // Opening, turning a page, or a refresh of the list (after a change) loads
+  // this group's rows again; the group stays open on the page it was on.
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     let live = true;
+    setFailed(null);
     api.get('/leads/leads', { query: { ...baseQuery, ...group.filter, page, limit: 25 } })
       .then((r) => { if (live) { setRows(r.data); setMeta(r.meta); } })
-      .catch(() => { if (live) setRows([]); });
+      .catch((err) => { if (live) setFailed(err instanceof ApiError ? err.message : 'Could not load these leads.'); });
     return () => { live = false; };
-  }, [open, page, baseQuery, group.filter]);
+  }, [open, page, query, group.filter, refresh, attempt]);
 
   const label = by === 'source' ? SOURCE_LABEL[group.label] ?? group.label
     : by === 'form' ? formName({ value: group.key, named: group.label != null, source: group.source })
@@ -454,7 +474,12 @@ function LeadGroup({ group, by, baseQuery, rowProps }) {
       </button>
       {open && (
         <div className="border-t border-[var(--border-subtle)] p-3">
-          {!rows ? <Skeleton className="h-24" /> : (
+          {failed && (
+            <Alert tone="critical" className="mb-3" action={<Button size="sm" variant="secondary" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
+              {failed}
+            </Alert>
+          )}
+          {!rows ? (!failed && <Skeleton className="h-24" />) : (
             <>
               <LeadRows rows={rows} {...rowProps} />
               <Pagination meta={meta} onPage={setPage} />

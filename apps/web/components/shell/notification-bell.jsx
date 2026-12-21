@@ -23,6 +23,8 @@ const ICON = {
 
 /** How often the bell asks. Cheap: one indexed count. */
 const POLL_MS = 30_000;
+// After a failed check the bell waits longer each time (30 s, 1, 2, 4, 5 min), so a busy server is left alone.
+const MAX_POLL_MS = 5 * 60_000;
 
 /**
  * The bell.
@@ -38,15 +40,18 @@ export function NotificationBell({ className }) {
   const [items, setItems] = useState(null);
   const panel = useRef(null);
 
+  const failures = useRef(0);
   const refreshCount = useCallback(async ({ poll = false } = {}) => {
     // Background tabs skip the periodic check, but never the first one —
     // otherwise a page opened in a new tab shows no count until it is looked at.
     if (poll && typeof document !== 'undefined' && document.hidden) return;
     try {
-      const response = await api.get('/notifications/unread-count', { redirectOnUnauthorized: false });
+      const response = await api.get('/notifications/unread-count', { redirectOnUnauthorized: false, retries: 0 });
       setUnread(response.data?.unread ?? 0);
+      failures.current = 0;
     } catch {
-      // The bell is never worth an error message.
+      // The bell is never worth an error message; it just checks less often for a while.
+      failures.current += 1;
     }
   }, []);
 
@@ -61,11 +66,17 @@ export function NotificationBell({ className }) {
   }, []);
 
   useEffect(() => {
-    refreshCount();
-    const timer = setInterval(() => refreshCount({ poll: true }), POLL_MS);
-    const onVisible = () => { if (!document.hidden) refreshCount(); };
+    let timer;
+    let stopped = false;
+    const next = () => {
+      const wait = Math.min(POLL_MS * 2 ** failures.current, MAX_POLL_MS);
+      timer = setTimeout(async () => { await refreshCount({ poll: true }); if (!stopped) next(); }, wait);
+    };
+    refreshCount().finally(() => { if (!stopped) next(); });
+    // Coming back to the tab checks at once, unless the last checks failed.
+    const onVisible = () => { if (!document.hidden && failures.current === 0) refreshCount(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+    return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
   }, [refreshCount]);
 
   useEffect(() => { if (open) loadItems(); }, [open, loadItems]);

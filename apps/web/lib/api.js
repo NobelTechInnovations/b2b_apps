@@ -78,7 +78,7 @@ export function api(path, options = {}) {
     if (method !== 'GET') forgetReads();
     return send(path, options);
   }
-  const key = `${path}?${JSON.stringify(query ?? {})}:${options.redirectOnUnauthorized !== false}`;
+  const key = `${path}?${JSON.stringify(query ?? {})}:${options.redirectOnUnauthorized !== false}:${options.retries ?? RATE_RETRIES}`;
   const hit = reads.get(key);
   if (hit && (hit.pending || Date.now() - hit.at < FRESH_MS)) return hit.promise.then(copy);
   const entry = { pending: true, at: 0, promise: null };
@@ -95,7 +95,8 @@ const copy = (payload) => (payload && typeof payload === 'object' ? structuredCl
 
 async function send(
   path,
-  { method = 'GET', body, query, signal, retry = true, headers, redirectOnUnauthorized = true, attempt = 0 } = {},
+  // `retries`: how many times a 429 is waited out. Background checks pass 0: they try again on their own schedule.
+  { method = 'GET', body, query, signal, retry = true, headers, redirectOnUnauthorized = true, attempt = 0, retries = RATE_RETRIES } = {},
 ) {
   // Relative (same-origin /api) unless NEXT_PUBLIC_API_URL points elsewhere.
   const base = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
@@ -117,11 +118,13 @@ async function send(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-  if (response.status === 429 && attempt < RATE_RETRIES) {
+  if (response.status === 429) {
     const wait = waitFor(response, attempt);
     calmUntil = Math.max(calmUntil, Date.now() + wait);
-    await sleep(wait, signal);
-    return send(path, { method, body, query, signal, retry, headers, redirectOnUnauthorized, attempt: attempt + 1 });
+    if (attempt < retries) {
+      await sleep(wait, signal);
+      return send(path, { method, body, query, signal, retry, headers, redirectOnUnauthorized, attempt: attempt + 1, retries });
+    }
   }
 
   // The access token is short-lived by design; renew it and carry on silently.
