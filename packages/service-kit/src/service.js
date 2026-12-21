@@ -5,7 +5,6 @@ import helmet from '@fastify/helmet';
 import cookie from '@fastify/cookie';
 import sensible from '@fastify/sensible';
 import { randomUUID } from 'node:crypto';
-import http from 'node:http';
 import net from 'node:net';
 import { createLogger } from './logger.js';
 import { errorHandler } from './errors.js';
@@ -13,6 +12,7 @@ import { authPlugin } from './auth.js';
 import { platformContext } from './guards.js';
 import { registerCapabilities } from './capabilities.js';
 import { inProcess, installLocalFetch, registerLocalApp } from './in-process.js';
+import { listenIsHijacked } from './hosting.js';
 
 /**
  * Every Nexus service is created here. Identical middleware, identical error
@@ -191,9 +191,6 @@ function allowedOrigin(list) {
  * ports, so there they open them through Node's lower-level listen routine,
  * which that replacement does not touch.
  */
-function listenIsHijacked() {
-  return Object.hasOwn(http.Server.prototype, 'listen') || !/listenInCluster/.test(net.Server.prototype.listen.toString());
-}
 
 async function listenDirectly(app, { port, host }) {
   await app.ready();

@@ -100,13 +100,22 @@ domain points at a folder instead of the Node app.
 | Build command | None |
 | Entry file | `scripts/start-api.js` |
 
-Environment: `NODE_ENV=production`, `PORT=3000`, `API_STARTUP_PROXY=true`
-(answers within Hostinger's 3-second start check while the services load), the
-database, bus and auth variables above, and `STORAGE_ROOT` pointing outside the
-app folder (e.g. `/home/<user>/nexus-files`), because each deploy replaces it.
-With the startup proxy on, the services also skip internal ports entirely and
-call each other in memory, because Hostinger refuses loopback connections
-between an app's own servers (`API_INTERNAL_TRANSPORT=tcp` turns this off).
+Environment: `NODE_ENV=production`, the database, bus and auth variables
+above, and `STORAGE_ROOT` pointing outside the app folder (e.g.
+`/home/<user>/nexus-files`), because each deploy replaces it. Do not set `PORT`
+to 4000; leaving `PORT` out is fine.
+
+Hostinger drops an app that has not listened within 3 seconds ("App did not
+call listen() within 3 seconds", then **504**), and starting every service takes
+longer. `scripts/start-api.js` detects Hostinger (it takes over `listen()`) and
+turns on the **startup proxy** by itself: it listens at once, answers `503
+starting` with the service being started (or the one that failed, and why)
+until the gateway is ready, then passes every request through. The log then
+shows `Managed Node.js host detected: startup proxy on`. With the proxy on, the
+services skip internal ports and call each other in memory, because Hostinger
+refuses loopback connections between an app's own servers. `API_STARTUP_PROXY=true`
+forces the proxy on any host, `false` turns it off, and
+`API_INTERNAL_TRANSPORT=tcp` brings back internal ports.
 Attach the API's domain/subdomain **to this Node.js app**, not to a website
 folder. Redeploy, then open `https://<api-domain>/healthz`: it should answer
 JSON `{"status":"ok"…}` within about 10 seconds.

@@ -22,11 +22,17 @@ import { pathToFileURL } from 'node:url';
 import net from 'node:net';
 import { SERVICES, loadRootEnv, serviceEnv } from './lib/services.js';
 import { createStartupProxy } from './lib/startup-proxy.js';
+import { listenIsHijacked } from '../packages/service-kit/src/hosting.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const base = loadRootEnv(ROOT);
 const publicPort = base.PORT ?? '8080';
-const proxyEnabled = base.API_STARTUP_PROXY === 'true';
+// Hostinger (and any host that takes over listen()) drops an app that has not
+// listened within three seconds, and starting every service takes longer. There
+// the startup proxy is always on: it listens at once and answers "starting"
+// until the gateway is ready. Elsewhere it is on only when asked for.
+const managedHost = listenIsHijacked();
+const proxyEnabled = base.API_STARTUP_PROXY === 'true' || (managedHost && base.API_STARTUP_PROXY !== 'false');
 const gatewayPort = proxyEnabled ? String(SERVICES.find((s) => s.name === 'gateway').port) : publicPort;
 const stagger = Number(base.STARTUP_STAGGER_MS ?? 1500);
 // One process unless asked otherwise: far less memory, and no process limits to hit.
@@ -68,9 +74,10 @@ if (base.NODE_ENV === 'production' && base.BILLING_TEST_MODE === 'true' && !base
   console.warn('! BILLING_TEST_MODE is on without Razorpay keys: invoices can be marked paid without payment.');
 }
 if (proxyEnabled && Number(publicPort) === Number(gatewayPort)) {
-  console.error('API_STARTUP_PROXY requires a public PORT other than the internal gateway port 4000. Use PORT=3000 on Hostinger.');
+  console.error('The public PORT cannot be 4000 (the gateway uses it inside the app). Remove PORT or set PORT=3000.');
   process.exit(1);
 }
+if (managedHost) console.log(`Managed Node.js host detected: startup proxy ${proxyEnabled ? 'on' : 'OFF (API_STARTUP_PROXY=false)'}`);
 
 function envFor(service) {
   const env = serviceEnv(service, base);
