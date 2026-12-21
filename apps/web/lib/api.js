@@ -43,9 +43,59 @@ export async function refreshSession() {
   return refreshing;
 }
 
-export async function api(
+/*
+ * "Too many requests" (429) means the request was turned away before the API
+ * did anything with it — by our gateway, or by the host's CDN in front of it,
+ * which counts everyone arriving through the same proxy as one visitor. Safe
+ * to send again, so wait and retry a few times. While one request waits, the
+ * others wait too, instead of adding to the pile that tripped the limit.
+ */
+const RATE_RETRIES = 3;
+let calmUntil = 0;
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  const timer = setTimeout(resolve, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+});
+function waitFor(response, attempt) {
+  const header = Number(response.headers.get('retry-after'));
+  const base = Number.isFinite(header) && header > 0 ? header * 1000 : 1000 * 2 ** attempt;
+  return Math.min(base, 10_000) + Math.random() * 400;
+}
+
+/*
+ * Fewer requests, so a page load is not a burst. Identical reads sent while one
+ * is on its way share its answer, and an identical read within two seconds is
+ * answered from it. Any write (save, edit, delete) forgets them all, so a page
+ * never shows data from before its own change.
+ */
+const FRESH_MS = 2_000;
+const reads = new Map();
+const forgetReads = () => reads.clear();
+
+export function api(path, options = {}) {
+  const { method = 'GET', body, query, signal, headers } = options;
+  if (method !== 'GET' || signal || headers || body !== undefined) {
+    if (method !== 'GET') forgetReads();
+    return send(path, options);
+  }
+  const key = `${path}?${JSON.stringify(query ?? {})}:${options.redirectOnUnauthorized !== false}`;
+  const hit = reads.get(key);
+  if (hit && (hit.pending || Date.now() - hit.at < FRESH_MS)) return hit.promise.then(copy);
+  const entry = { pending: true, at: 0, promise: null };
+  entry.promise = send(path, options).then(
+    (payload) => { Object.assign(entry, { pending: false, at: Date.now() }); return payload; },
+    (error) => { reads.delete(key); throw error; },
+  );
+  reads.set(key, entry);
+  if (reads.size > 200) reads.delete(reads.keys().next().value);
+  return entry.promise.then(copy);
+}
+// Each caller gets its own copy, so one screen changing its data cannot change another's.
+const copy = (payload) => (payload && typeof payload === 'object' ? structuredClone(payload) : payload);
+
+async function send(
   path,
-  { method = 'GET', body, query, signal, retry = true, headers, redirectOnUnauthorized = true } = {},
+  { method = 'GET', body, query, signal, retry = true, headers, redirectOnUnauthorized = true, attempt = 0 } = {},
 ) {
   // Relative (same-origin /api) unless NEXT_PUBLIC_API_URL points elsewhere.
   const base = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
@@ -58,6 +108,7 @@ export async function api(
     }
   }
 
+  if (calmUntil > Date.now()) await sleep(calmUntil - Date.now(), signal);
   const response = await fetch(url, {
     method,
     credentials: 'include',
@@ -66,10 +117,17 @@ export async function api(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
+  if (response.status === 429 && attempt < RATE_RETRIES) {
+    const wait = waitFor(response, attempt);
+    calmUntil = Math.max(calmUntil, Date.now() + wait);
+    await sleep(wait, signal);
+    return send(path, { method, body, query, signal, retry, headers, redirectOnUnauthorized, attempt: attempt + 1 });
+  }
+
   // The access token is short-lived by design; renew it and carry on silently.
   if (response.status === 401 && retry && !path.startsWith('/auth/')) {
     if (await refreshSession()) {
-      return api(path, { method, body, query, signal, retry: false, headers, redirectOnUnauthorized });
+      return send(path, { method, body, query, signal, retry: false, headers, redirectOnUnauthorized });
     }
 
     /*
@@ -90,13 +148,14 @@ export async function api(
   if (response.status === 204) return null;
 
   const text = await response.text();
-  const payload = text ? JSON.parse(text) : null;
+  let payload = null;
+  try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
 
   if (!response.ok) {
     throw new ApiError({
       status: response.status,
       code: payload?.error?.code ?? 'request_failed',
-      message: payload?.error?.message ?? 'Something went wrong.',
+      message: payload?.error?.message ?? (response.status === 429 ? 'The server is busy. Please try again in a minute.' : 'Something went wrong.'),
       details: payload?.error?.details,
       requestId: payload?.error?.request_id,
     });
