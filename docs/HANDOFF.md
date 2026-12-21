@@ -1,6 +1,80 @@
-# Handoff — status as of 28 Nov 2026
+# Handoff — status as of 21 Dec 2026
 
-Everything below is committed and pushed to `main` (latest: `e244a30 UI FOrms`).
+Everything below is committed and pushed to `main` (latest: `b34b967 issue`), unless it
+says otherwise. **Start with "Hosting right now": the live site is not working properly
+until that is finished.**
+
+## Hosting right now (21 Dec 2026) — read first
+- **Where things run:**
+  - **Website:** Vercel, Root Directory `apps/web`. The project is in the
+    **flp-worlds-projects** Vercel account. That account is NOT the one connected to Claude
+    (Claude's Vercel connector sees only the "NobelApp" and "Nobel Tech Innovations" teams),
+    so Claude cannot read or change its settings.
+  - **API:** Hostinger managed Node.js app (moved off Railway), entry `scripts/start-api.js`.
+- **Startup fixed:** Hostinger drops an app that has not listened within 3 s. `start-api.js`
+  now detects Hostinger (it takes over `listen()`, see
+  `packages/service-kit/src/hosting.js`) and turns on the startup proxy by itself. Services
+  then talk in memory. All 16 services start in about 13 s, and `/healthz` returns ok.
+- **The open problem: 429 "Too Many Requests" everywhere.** This is what breaks paging, lead
+  follow-ups/history and "server busy" on the live site.
+  - **Cause:** Hostinger's CDN (headers `platform: hostinger`, `x-hcdn-request-id`; an empty
+    429 with `content-security-policy: upgrade-insecure-requests`). It sits in front of the
+    Hostinger temporary address `content-lightcyan-flamingo-32.hostingersite.com`. All users'
+    requests reach it from the same few Vercel servers, so it rate-limits them.
+  - **Not the cause:** our gateway's own limit (600/min per user, sends `x-ratelimit-*` and a
+    JSON body).
+  - **Why it can't be opted out:** that temporary domain cannot be opted out of Hostinger's
+    CDN (it is not in hPanel → CDN → opt-out list).
+- **The fix:**
+  - **Direct address without the CDN:** `https://flp-b2b-app.guidewala.in` → IP
+    `82.180.143.144` (LiteSpeed). Checked: `/healthz` ok, no `x-hcdn` header, 40 requests at
+    once all answered 200.
+  - **Done:** Vercel's `API_URL` is that address (Production, no trailing `/`), redeployed
+    without the build cache.
+    The rewrite in `apps/web/next.config` reads `API_URL` at build time.
+  - **Status on 21 Dec (later):** Vercel's `API_URL` switch DID work: the old temporary
+    address now answers 404, yet the live site still reaches the API. But Hostinger has now
+    put its CDN in front of `flp-b2b-app.guidewala.in` too: DNS gives rotating CDN IPs
+    (88.222.x, 2.57.x, 147.79.x, 91.108.x) and `server: hcdn`, not 82.180.143.144. So the 429s
+    came back. The origin still works directly with a valid certificate
+    (`curl --resolve flp-b2b-app.guidewala.in:443:82.180.143.144 …` → `server: LiteSpeed`).
+  - **CDN turned off (21 Dec, by Claude in hPanel):** Websites → flp-b2b-app.guidewala.in →
+    Performance → CDN → Disable. DNS now gives 82.180.143.144 (IPv6 2a02:4780:11:944::…:a, also
+    the server). The "Opt out of automatic CDN" list only stops it being switched on again; it
+    does not switch off a CDN that is already on.
+  - **Second Hostinger block (found 21 Dec, fixed in code, needs deploy):** even without the
+    CDN, Hostinger answers an empty 429 (`platform: hostinger`, no `x-hcdn`, no
+    `x-ratelimit-*`) to requests that carry a real browser user agent (Chrome, Firefox) from a
+    data-centre IP once there has been a lot of such traffic, and lifts it again later.
+    Requests with a non-browser user agent (curl, `nexus-web/1.0`, Node) were never blocked,
+    even 300 at once. There is no hPanel setting for it.
+    **Fix:** `apps/web/middleware.js` now forwards `/api/*` itself with `user-agent: nexus-web/1.0`
+    and the browser's own in `x-client-user-agent`; identity (`clientUserAgent` in
+    `lib/sessions.js`) uses that header for the session's device name and login attempts.
+    Server-side page loads already send Node's user agent.
+    **To test after deploy:** in a signed-in browser,
+    `fetch('/api/leads/meta').then(r => r.status)` must never give an empty 429.
+  - **How to check it worked:** `curl -sD - -o /dev/null https://<company>.flpflow.in/api/notifications/unread-count`
+    no longer shows `x-hcdn-request-id`.
+- **Decision not made yet:** asked the user whether to keep the API on Hostinger (recommended,
+  only the `API_URL` fix), put everything on Vercel, or go back to Railway. They did not
+  answer. Earlier finding: an API on Vercel (Services/container runtime, Beta) sleeps after
+  5 min idle (outbox, emails, reminders and sheet sync stop), its disk may not persist
+  uploads, and bodies are capped at 4.5 MB.
+- **Code made more tolerant (pushed):**
+  - **`apps/web/lib/api.js`:**
+    - identical GETs in flight are merged;
+    - a 2 s reuse window, cleared by any write;
+    - 429 is waited out up to 3 times and all requests pause together;
+    - a message "The server is busy…";
+    - `retries: 0` for background checks.
+  - **`lib/server-api.js`:** one call per render (React `cache`) plus a short 429 retry.
+  - **Notification bell:** backs off 30 s → 5 min after failures, and never retries.
+  - **Leads page:** only the newest load may draw (stale answers were labelling stage ids
+    as form groups); groups keep their grouping; a group's failed page shows "Try again"
+    instead of an empty list; open groups stay open on refresh.
+- **Also seen in the Hostinger log:** `BILLING_TEST_MODE` is on in production (turn it
+  off).
 
 ## Done recently
 
@@ -100,22 +174,25 @@ workspace server when the server has none.
 
    Also replace the dev placeholder `COOKIE_SECRET` and `SERVICE_TOKEN` with long random
    values in Railway, and remove `BILLING_TEST_MODE` in production.
-2. **Railway and Supabase connections.** The API used to crash with "too many
-   connections" while another old API copy was still connected through the pooler.
-   - Make sure only one API is running.
-   - Keep `DB_POOL_MAX=2`.
-   - Use the pooler on port 6543.
-3. **Email from Gmail.** Railway's Free/Trial/Hobby plans block outgoing SMTP, so Gmail SMTP
-   only works on Railway Pro. Otherwise keep the ZeptoMail API. Once Gmail works, remove
-   `ZEPTOMAIL_TOKEN` from Railway so account emails use Gmail too.
-4. **New Vercel account.** Settings needed:
+2. **API hosting:** finish the `API_URL` switch in "Hosting right now" above.
+   - If an old Railway copy still runs on the same Supabase, stop it. Two copies share the
+     event bus and use up the ~60 connections.
+   - Keep `DB_POOL_MAX=2` and the pooler on port 6543.
+3. **Email from Gmail:** set it up under Settings → Email & mail server.
+   - On Hostinger, outgoing SMTP is not yet checked; Railway's Free/Trial/Hobby plans
+     blocked it.
+   - Use the Send test email button.
+   - Once Gmail works, remove `ZEPTOMAIL_TOKEN` from the API host so account emails use
+     Gmail too.
+4. **Vercel (flp-worlds-projects account).** Settings needed:
    - Root Directory `apps/web` (with "include files outside root" on)
    - Node 22.x
-   - env `API_URL` and `NEXT_PUBLIC_ROOT_DOMAIN`
-   - move the domain from the old Vercel project
+   - env `API_URL=https://flp-b2b-app.guidewala.in` and `NEXT_PUBLIC_ROOT_DOMAIN`
+   - the `flpflow.in` domains on this project
 
-   Then redeploy. A multi-service Vercel setup was considered and not used, because
-   containers sleep when idle and lose uploaded files.
+   Redeploy without the build cache. A multi-service Vercel setup was considered and not
+   used, because containers sleep when idle and lose uploaded files. To let Claude manage it,
+   connect that Vercel account to Claude.
 5. **A separate database for local development.** Local `.env` uses the live database.
    Create a second Supabase project, or run `pnpm infra:up`, before running the local
    stack or tests.

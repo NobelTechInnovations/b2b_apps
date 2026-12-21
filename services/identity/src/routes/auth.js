@@ -5,7 +5,7 @@ import { EVENTS } from '@nexus/contracts/events';
 import { hashPassword, verifyPassword, checkPasswordStrength, generateToken, hashToken } from '../lib/password.js';
 import { signAccessToken, setAuthCookies, clearAuthCookies } from '../lib/tokens.js';
 import {
-  createSession, rotateSession, revokeSession, revokeAllSessions, setActiveOrg,
+  createSession, rotateSession, revokeSession, revokeAllSessions, setActiveOrg, clientUserAgent,
 } from '../lib/sessions.js';
 
 import { consumeCurrentEmailToken } from '../lib/email-tokens.js';
@@ -45,7 +45,7 @@ export async function authRoutes(app) {
     await db.query(
       `INSERT INTO login_attempts (email, user_id, success, reason, ip, user_agent)
        VALUES ($1, $2, $3, $4, $5, $6)`,
-      [email, userId ?? null, success, reason ?? null, request.ip, request.headers['user-agent']?.slice(0, 500) ?? null],
+      [email, userId ?? null, success, reason ?? null, request.ip, clientUserAgent(request)?.slice(0, 500) ?? null],
     );
   }
 

@@ -17,9 +17,9 @@ export async function createSession(db, { userId, orgId, request, config }) {
       userId,
       familyId,
       refresh.hash,
-      request.headers['user-agent']?.slice(0, 500) ?? null,
+      clientUserAgent(request)?.slice(0, 500) ?? null,
       request.ip,
-      describeDevice(request.headers['user-agent']),
+      describeDevice(clientUserAgent(request)),
       orgId ?? null,
       String(config.refreshTokenTtl),
     ],
@@ -135,6 +135,15 @@ export async function listSessions(db, userId) {
 
 export async function setActiveOrg(db, sessionId, orgId) {
   await db.query(`UPDATE sessions SET active_org_id = $2 WHERE id = $1`, [sessionId, orgId]);
+}
+
+/**
+ * The browser behind a request. Calls forwarded by the website go out with the
+ * website's own user agent (the API host turns away browser user agents from
+ * data centres), and the browser's travels in `x-client-user-agent`.
+ */
+export function clientUserAgent(request) {
+  return request.headers['x-client-user-agent'] || request.headers['user-agent'] || undefined;
 }
 
 function describeDevice(ua = '') {

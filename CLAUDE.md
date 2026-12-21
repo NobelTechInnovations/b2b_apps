@@ -18,9 +18,12 @@ Architecture: `docs/ARCHITECTURE.md`. Deployment: `docs/DEPLOYMENT.md`.
 - **Leads app lives in the CRM service** (`services/crm/src/routes/leads-*.js`, `lib/lead-*.js`).
   Forms: `services/crm/src/routes/forms.js`. Email: `services/notifier`.
 - **Production:** web on **Vercel** (Root Directory `apps/web`, Node 22, env
-  `API_URL` = Railway URL, `NEXT_PUBLIC_ROOT_DOMAIN`). API on **Railway** from the
-  root `Dockerfile`, all services in one process (`scripts/start-api.js`, single
-  mode, `DB_POOL_MAX=2` because Supabase allows ~60 connections).
+  `API_URL`, `NEXT_PUBLIC_ROOT_DOMAIN`). API on **Hostinger** managed Node.js since
+  Dec 2026 (before that Railway, from the root `Dockerfile`), all services in one
+  process (`scripts/start-api.js`, single mode, `DB_POOL_MAX=2` because Supabase allows
+  ~60 connections). `API_URL` must be the direct domain `https://flp-b2b-app.guidewala.in`,
+  never the `*.hostingersite.com` address: Hostinger's CDN in front of that one
+  rate-limits Vercel with empty 429s. See "Hosting right now" in `docs/HANDOFF.md`.
 - The browser calls `/api/*` on the same origin; `apps/web/next.config` rewrites it to `API_URL`.
 
 ## How the user works

@@ -57,7 +57,8 @@ export function AppShell({ workspace, organizations, children }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <Topbar organizations={organizations} onOpenSearch={() => setPaletteOpen(true)} />
           <main className="flex-1 overflow-y-auto">
-            <div data-tour="workspace-page" className="mx-auto max-w-[1400px] px-6 py-6 lg:px-8">
+            {/* pb-24: the floating "Ask Nexus" button must never cover a page's last controls (e.g. Next page). */}
+            <div data-tour="workspace-page" className="mx-auto max-w-[1400px] px-6 pb-24 pt-6 lg:px-8">
               <AppAccessGuard workspace={workspace}>{children}</AppAccessGuard>
             </div>
           </main>
