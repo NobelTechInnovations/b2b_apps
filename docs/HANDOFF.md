@@ -42,7 +42,16 @@ until that is finished.**
     Performance → CDN → Disable. DNS now gives 82.180.143.144 (IPv6 2a02:4780:11:944::…:a, also
     the server). The "Opt out of automatic CDN" list only stops it being switched on again; it
     does not switch off a CDN that is already on.
-  - **Second Hostinger block (found 21 Dec, fixed in code, needs deploy):** even without the
+  - **Filters, search and paging ignored on Hostinger (found 21 Dec, fixed in code, needs API
+    redeploy):** the real cause of "Leads filter/next page does nothing". On Hostinger the API
+    runs in-process (`NEXUS_IN_PROCESS=1`, set by `scripts/start-api.js`), and the gateway's
+    `forwardLocal` (`packages/service-kit/src/in-process.js`) sent only the path, dropping the
+    `?query`, for every app (page 2, `stage_kind=won`, `limit=50` all came back as page 1 of
+    everything). Railway used `reply.from`, which keeps the query, so it never showed there.
+    Fixed: a target without its own query gets the original request's.
+    **To test after deploy:** `fetch('/api/leads/leads?page=2').then(r=>r.json()).then(j=>j.meta.page)`
+    must give 2.
+  - **Second Hostinger block (deployed 21 Dec; 41 calls at once from a browser all 200):** even without the
     CDN, Hostinger answers an empty 429 (`platform: hostinger`, no `x-hcdn`, no
     `x-ratelimit-*`) to requests that carry a real browser user agent (Chrome, Firefox) from a
     data-centre IP once there has been a lot of such traffic, and lifts it again later.

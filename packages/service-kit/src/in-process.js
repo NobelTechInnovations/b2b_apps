@@ -68,6 +68,11 @@ export async function forwardLocal(request, reply, url, headers) {
   const app = localApp(url);
   if (!app) return false;
   const parsed = new URL(url);
+  // Like @fastify/reply-from (the network path): a target without its own query
+  // string gets the original request's. The gateway builds targets from the path
+  // only, so without this every filter, page and search was silently dropped.
+  const rawUrl = request.raw?.url ?? request.url ?? '';
+  const search = parsed.search || (rawUrl.includes('?') ? rawUrl.slice(rawUrl.indexOf('?')) : '');
   const forwarded = { ...headers };
   delete forwarded.host;
   delete forwarded.connection;
@@ -76,7 +81,7 @@ export async function forwardLocal(request, reply, url, headers) {
   try {
     response = await app.inject({
       method: request.method,
-      url: parsed.pathname + parsed.search,
+      url: parsed.pathname + search,
       headers: forwarded,
       ...(hasBody ? { payload: request.body } : {}),
       remoteAddress: request.ip,
