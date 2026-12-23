@@ -6,6 +6,7 @@ import { createBus } from '@nexus/bus';
 import { config } from './config.js';
 import { registerConsumer, createTenancyClient, createIdentityClient } from './lib/consumer.js';
 import { createEmailSender } from './lib/email.js';
+import { createLeadDigest } from './lib/lead-digest.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { emailRoutes } from './routes/emails.js';
 
@@ -24,15 +25,20 @@ const sender = createEmailSender({ config, db, logger: app.log });
 await app.register(notificationRoutes);
 await app.register(emailRoutes, { sender });
 
+const identity = createIdentityClient({ baseUrl: config.identityUrl, serviceToken: config.serviceToken });
+const digest = createLeadDigest({ db, identity, sender, appUrl: config.appUrl, logger: app.log });
+
 await registerConsumer({
   bus,
   db,
   tenancy: createTenancyClient({ baseUrl: config.tenancyUrl, serviceToken: config.serviceToken, logger: app.log }),
-  identity: createIdentityClient({ baseUrl: config.identityUrl, serviceToken: config.serviceToken }),
+  identity,
   sender,
+  digest,
   appUrl: config.appUrl,
   logger: app.log,
 });
 await sender.register(bus);
+digest.start(app);
 
 await startService(app, { port: config.port, name: NAME });

@@ -88,6 +88,15 @@ until that is finished.**
 ## Done recently
 
 ### Leads
+- **New-lead emails are a 3-hour summary (23 Dec 2026):** a new lead no longer sends its own
+  email. It still shows under the bell at once; the email waits and goes out as one
+  "You have received N new leads", 3 hours after the first waiting lead, and only if there
+  are any. It covers leads assigned, shared or handed over, and form responses that became a
+  lead. Follow-up reminders and "source stopped working" mails are still sent at once.
+  - Code: `services/notifier/src/lib/lead-digest.js` (`EVERY_HOURS`), table
+    `lead_digest_items` (migration 0005). A rule opts in with `digest: {…}` in `rules.js`.
+  - Hostinger restarts the API at times; waiting leads are in the database, so the summary
+    goes out about a minute after the next start.
 - **Filters:** called today / yesterday / 7 days / month / never, called by, follow-up done,
   added yesterday, not called for N days, date ranges.
 - **Reports page** (`/leads/reports`):

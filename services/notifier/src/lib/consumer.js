@@ -7,7 +7,7 @@ import { RULES } from './rules.js';
  * Delivery is at-least-once, so a unique index on (event_id, user_id) makes
  * every insert idempotent: a redelivered event notifies nobody twice.
  */
-export async function registerConsumer({ bus, db, tenancy, identity = null, sender = null, appUrl = '', logger }) {
+export async function registerConsumer({ bus, db, tenancy, identity = null, sender = null, digest = null, appUrl = '', logger }) {
   async function recipients(orgId, users) {
     if (Array.isArray(users)) return users;
     if (users?.permission) return tenancy.holders(orgId, users.permission);
@@ -40,7 +40,10 @@ export async function registerConsumer({ bus, db, tenancy, identity = null, send
 
       if (audience.length) {
         logger?.debug({ type: event.type, recipients: audience.length }, 'notified');
-        if (message.email !== false && sender && identity) await email(event, message, audience);
+        // New leads wait for one summary email instead of an email each.
+        if (message.digest && digest) {
+          for (const userId of audience) await digest.add(event, userId, message.digest);
+        } else if (message.email !== false && sender && identity) await email(event, message, audience);
       }
     }
   }

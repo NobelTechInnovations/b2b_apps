@@ -13,7 +13,9 @@ import { EVENTS } from '@nexus/contracts/events';
  *
  * Every notification is also emailed to the same people, straight away. A rule
  * may shape that email with `email: (actorName) => ({ subject, heading, lines,
- * button })`, or turn it off with `email: false`.
+ * button })`, or turn it off with `email: false`. News about a new lead carries
+ * `digest: { leadId, name, via, count }` instead: it waits for the person's
+ * next summary email (lead-digest.js) rather than being an email of its own.
  */
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -251,6 +253,7 @@ export const RULES = {
       : (d.count > 1 ? `${d.count} new leads were assigned to you` : `New lead assigned to you: ${d.name ?? 'a lead'}`),
     body: d.via ? (d.via.startsWith('Handed over') ? d.via : `From ${d.via}`) : null,
     link: d.count > 1 || !d.lead_id ? '/leads?owner=me&fresh=1' : `/leads?open=${d.lead_id}`,
+    digest: { leadId: d.lead_id, name: d.name, via: d.via, count: d.count },
   }] : []),
   // The person it is assigned to and the lead's owner.
   [EVENTS.LEAD_FOLLOWUP_DUE]: (d) => ((d.user_ids ?? [d.assigned_to]).filter(Boolean).length ? [{
@@ -289,6 +292,8 @@ export const RULES = {
     kind: 'form.submitted', app: 'surveys', users: [...new Set([d.created_by, d.lead_owner_id].filter(Boolean))],
     title: `New response to ${d.form_name}`, body: d.contact_name ? `From ${d.contact_name}${d.lead_id ? ' · added to CRM leads' : ''}` : null,
     link: `/surveys?form=${d.form_id}`,
+    // A response that became a lead is a new lead; any other is emailed at once.
+    ...(d.lead_id ? { digest: { leadId: d.lead_id, name: d.contact_name, via: d.form_name } } : {}),
   }],
 
   // ── operations ────────────────────────────────────────────────────────
